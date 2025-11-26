@@ -138,7 +138,10 @@ export const requestAdmin = async () => {
 };
 
 //// cart
-
+export const requestGetBorrowingBook= async() => {
+    const res = await request.get('/api/cart/borrowing-books');
+    return res.data;
+}
 export const requestCreateCart = async (data) => {
     const res = await request.post('/api/cart/create', data);
     return res.data;

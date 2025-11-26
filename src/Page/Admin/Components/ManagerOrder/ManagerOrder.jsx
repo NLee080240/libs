@@ -1,310 +1,296 @@
-import React, { useState, useEffect } from 'react';
-import { Table, Tag, Space, Button, Modal, Descriptions, Select, Image, message, DatePicker, Row, Col } from 'antd';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Table, Tag, Select, message, DatePicker, Row, Col } from 'antd';
 import classNames from 'classnames/bind';
 import styles from './ManagerOrder.module.scss';
-import { requestGetCarts, requestGetPaymentsAdmin, requestUpdateInfoCartByAdmin, requestUpdateOrderStatus } from '../../../../config/request';
-
+import {
+  requestUpdateInfoCartByAdmin,
+  requestGetBorrowingBook,
+} from '../../../../config/request';
 import dayjs from 'dayjs';
 
 const cx = classNames.bind(styles);
 const { RangePicker } = DatePicker;
 
 function ManagerOrder() {
-    const [isModalVisible, setIsModalVisible] = useState(false);
-    const [selectedOrder, setSelectedOrder] = useState(null);
-    const [orders, setOrders] = useState([]);
-    const [loading, setLoading] = useState(false);
-    const [statusFilter, setStatusFilter] = useState('all');
-    const [dateRange, setDateRange] = useState(null);
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(false);
 
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [dateRange, setDateRange] = useState(null);
+  const [userFilter, setUserFilter] = useState('all'); 
+  useEffect(() => {
+    fetchBorrowingBooks();
+  }, []);
 
-    // Fetch orders data when component mounts
-    useEffect(() => {
-        fetchOrders();
-    }, []);
+  const fetchBorrowingBooks = async () => {
+    try {
+      setLoading(true);
+      const response = await requestGetBorrowingBook();
+      console.log('check >>>', response);
+      setOrders(response?.metadata || []);
+    } catch (error) {
+      console.error('Error fetching borrowing books:', error);
+      message.error('Lỗi khi tải danh sách sách đang được mượn');
+    } finally {
+      setLoading(false);
+    }
+  };
 
-    console.log(orders);
-    const fetchOrders = async () => {
-        try {
-            setLoading(true);
-            const response = await requestGetCarts();
-            setOrders(response.metadata);
-        } catch (error) {
-            console.error('Error fetching orders:', error);
-            message.error('Lỗi khi tải danh sách đơn hàng');
-        } finally {
-            setLoading(false);
-        }
+  const handleStatusChange = async (newStatus, record) => {
+    try {
+      const data = {
+        id: record.userId, 
+        status: newStatus, 
+      };
+      await requestUpdateInfoCartByAdmin(data);
+      message.success('Cập nhật trạng thái thành công');
+      fetchBorrowingBooks();
+    } catch (error) {
+      console.error('Error updating status:', error);
+      message.error('Lỗi khi cập nhật trạng thái');
+    }
+  };
+
+  const getStatusText = (status) => {
+    const safe = (status || '').toLowerCase();
+    const map = {
+      approved: 'Đang mượn',
+      completed: 'Đã trả',
     };
+    return map[safe] || 'Không xác định';
+  };
 
-    const handleViewDetails = (record) => {
-        setSelectedOrder(record);
-        setIsModalVisible(true);
-    };
+  const handleFilterChange = (type, value) => {
+    if (type === 'status') {
+      setStatusFilter(value);
+    } else if (type === 'date') {
+      setDateRange(value);
+    } else if (type === 'user') {
+      setUserFilter(value);
+    }
+  };
 
-    const handleStatusChange = async (newStatus, record) => {
-        try {
-            const data = {
-                id: record.userId,
-                status: newStatus,
-            };
-            await requestUpdateInfoCartByAdmin(data);
-            message.success('Cập nhật trạng thái thành công');
-            fetchOrders();
-        } catch (error) {
-            console.error('Error updating status:', error);
-            message.error('Lỗi khi cập nhật trạng thái');
-        }
-    };
+  const userOptions = useMemo(() => {
+    const map = new Map();
 
-    const getStatusColor = (status) => {
-        const colors = {
-            pending: 'gold',
-            completed: 'blue',
-            delivered: 'green',
-            cancelled: 'red',
-        };
-        return colors[status.toLowerCase()];
-    };
+    orders.forEach((item) => {
+      const id = item.userId;
+      if (!id) return;
 
-    const getStatusText = (status) => {
-        const statusText = {
-            pending: 'Chờ xử lý',
-            completed: 'Đã xử lý',
-            delivered: 'Đã nhận sách',
-            cancelled: 'Đã hủy',
-        };
-        return statusText[status.toLowerCase()];
-    };
+      if (!map.has(id)) {
+        map.set(id, {
+          userId: id,
+          fullName: item.fullName || item.user?.fullName || 'Không rõ',
+          phone: item.phone || item.user?.phone || '',
+        });
+      }
+    });
 
-    const handleFilterChange = (type, value) => {
-        if (type === 'status') {
-            setStatusFilter(value);
-        } else if (type === 'date') {
-            setDateRange(value);
-        }
-    };
+    return Array.from(map.values());
+  }, [orders]);
 
-    const getFilteredOrders = () => {
-        let filteredOrders = [...orders];
+  const getFilteredOrders = () => {
+    let filtered = [...orders];
 
-        // Filter by status
-        if (statusFilter !== 'all') {
-            filteredOrders = filteredOrders.filter((order) => order.status === statusFilter);
-        }
+    if (statusFilter !== 'all') {
+      filtered = filtered.filter(
+        (item) => (item.status || 'approved') === statusFilter
+      );
+    }
 
-        // Filter by date range
-        if (dateRange && dateRange[0] && dateRange[1]) {
-            const startDate = dateRange[0].startOf('day');
-            const endDate = dateRange[1].endOf('day');
-            filteredOrders = filteredOrders.filter((order) => {
-                const orderDate = dayjs(order.createdAt);
-                return orderDate.isAfter(startDate) && orderDate.isBefore(endDate);
-            });
-        }
+    if (userFilter !== 'all') {
+      filtered = filtered.filter((item) => item.userId === userFilter);
+    }
 
-        return filteredOrders;
-    };
-    const columns = [
-        {
-            title: 'Mã mượn sách',
-            dataIndex: '_id',
-            key: '_id',
-            width: '15%',
-        },
-        {
-            title: 'Người dùng',
-            dataIndex: 'fullName',
-            key: 'fullName',
-            width: '15%',
-             render: (_,record) => {
-                return <span className={cx('price')}>{record?.user?.fullName || "Nhanle"} </span>
-             }
-        },
-          {
-            title: 'Lớp',
-            dataIndex: 'class',
-            key: 'class',
-            width: '15%',
-             render: (_,record) => {
-                console.log(record)
-                return <span className={cx('price')}>{record?.user?.class || "Lớp 12"} </span>
-             }
-        },
-        {
-            title: 'Số điện thoại',
-            dataIndex: 'phone',
-            key: 'phone',
-            width: '12%',
-               render: (_,record) => {
-                return <span className={cx('price')}>{record?.user?.phone || "032561016"} </span>
-             }
-        },
-        // {
-        //     title: 'Tổng tiền',
-        //     dataIndex: 'totalPrice',
-        //     key: 'totalPrice',
-        //     width: '12%',
-        //     align: 'right',
-        //     render: (price) => <span className={cx('price')}>{price.toLocaleString('vi-VN')}đ</span>,
-        // },
-        {
-            title: 'Trạng thái',
-            key: 'status',
-            dataIndex: 'status',
-            width: '15%',
-            render: (status, record) => (
-                <Select
-                    value={status}
-                    style={{ width: 140 }}
-                    onChange={(newStatus) => handleStatusChange(newStatus, record)}
-                    className={cx('status-select')}
-                >
-                    <Select.Option value="pending">
-                        <Tag color="gold">Đang mượn</Tag>
-                    </Select.Option>
-                    <Select.Option value="completed">
-                        <Tag color="blue">Đã Trả</Tag>
-                    </Select.Option>
-                </Select>
-            ),
-        },
-        // {
-        //     title: 'Sản phẩm',
-        //     key: 'products',
-        //     width: '25%',
-        //     render: (_, record) => (
-        //         <Space direction="vertical" className={cx('products-list')}>
-        //             {record.products.map((product, index) => (
-        //                 <Space
-        //                     key={index}
-        //                     className={cx('product-info')}
-        //                     align="start"
-        //                     style={{ display: 'flex', width: '100%' }}
-        //                 >
-        //                     <Image
-        //                         src={product?.product?.images?.[0]}
-        //                         alt={product?.product?.nameProduct}
-        //                         width={60}
-        //                         height={60}
-        //                         className={cx('product-image')}
-        //                     />
-        //                     <div className={cx('product-details')} style={{ textAlign: 'left', width: '100%' }}>
-        //                         <div className={cx('product-name')} style={{ textAlign: 'left', fontWeight: 'bold' }}>
-        //                             {product?.product?.nameProduct}
-        //                         </div>
-        //                         <div className={cx('product-variant')}>
-        //                             {product?.product?.author} - {product?.product?.publisher}
-        //                         </div>
-        //                         <div className={cx('product-quantity')}>Số lượng: {product?.quantity}</div>
-        //                     </div>
-        //                 </Space>
-        //             ))}
-        //         </Space>
-        //     ),
-        // },
-       
-    ];
+    if (dateRange && dateRange[0] && dateRange[1]) {
+      const start = dateRange[0].startOf('day');
+      const end = dateRange[1].endOf('day');
 
-    return (
-        <div className={cx('wrapper')}>
-            <div className={cx('header')}>
-                <h2 className={cx('title')}>Quản lý mượn sách </h2>
-            </div>
+      filtered = filtered.filter((item) => {
+        const dateStr = item.startDate || item.createdAt;
+        if (!dateStr) return false;
+        const d = dayjs(dateStr);
+        return d.isAfter(start) && d.isBefore(end);
+      });
+    }
 
-            <div className={cx('filters')}>
-                <Row gutter={16}>
-                    <Col span={8}>
-                        <Select
-                            style={{ width: '100%' }}
-                            placeholder="Lọc theo trạng thái"
-                            value={statusFilter}
-                            onChange={(value) => handleFilterChange('status', value)}
-                        >
-                            <Select.Option value="all">Tất cả trạng thái</Select.Option>
-                            <Select.Option value="pending">Chờ xử lý</Select.Option>
-                            <Select.Option value="completed">Đã xử lý</Select.Option>
-                            <Select.Option value="delivered">Đã nhận sách</Select.Option>
-                            <Select.Option value="cancelled">Đã hủy</Select.Option>
-                        </Select>
-                    </Col>
-                    <Col span={8}>
-                        <RangePicker
-                            style={{ width: '100%' }}
-                            placeholder={['Từ ngày', 'Đến ngày']}
-                            value={dateRange}
-                            onChange={(value) => handleFilterChange('date', value)}
-                            format="DD/MM/YYYY"
-                        />
-                    </Col>
-                </Row>
-            </div>
+    return filtered;
+  };
 
-            <div className={cx('content')}>
-                <Table
-                    columns={columns}
-                    dataSource={getFilteredOrders()}
-                    rowKey="id"
-                    pagination={{
-                        pageSize: 10,
-                        position: ['bottomCenter'],
-                    }}
-                    loading={loading}
-                    className={cx('order-table')}
-                />
-            </div>
-
-            <Modal
-                title={<div className={cx('modal-title')}>Chi tiết đơn hàng</div>}
-                open={isModalVisible}
-                onCancel={() => setIsModalVisible(false)}
-                footer={null}
-                width={700}
-                className={cx('order-modal')}
-            >
-                {selectedOrder && (
-                    <Descriptions bordered column={1}>
-                        <Descriptions.Item label="Mã mượn">{selectedOrder._id}</Descriptions.Item>
-                        <Descriptions.Item label="Sản phẩm">
-                            <Space direction="vertical" className={cx('products-list')}>
-                                {selectedOrder.products.map((product, index) => (
-                                    <Space key={index} direction="vertical" className={cx('product-detail-item')}>
-                                        <Image
-                                            src={product?.product?.images[0]}
-                                            alt={product?.product?.nameProduct}
-                                            width={100}
-                                            height={100}
-                                            style={{ objectFit: 'cover' }}
-                                        />
-                                        <div>{product?.product?.nameProduct}</div>
-                                        <div>Số lượng: {product?.quantity}</div>
-                                        <div>Giá: {product.product?.price.toLocaleString('vi-VN')}đ</div>
-                                    </Space>
-                                ))}
-                            </Space>
-                        </Descriptions.Item>
-                        <Descriptions.Item label="Ngày đặt hàng">
-                            {dayjs(selectedOrder.createdAt).format('HH:mm DD/MM/YYYY')}
-                        </Descriptions.Item>
-                        <Descriptions.Item label="Khách hàng">{selectedOrder?.fullName}</Descriptions.Item>
-                        <Descriptions.Item label="Số điện thoại">{selectedOrder?.phone}</Descriptions.Item>
-                        <Descriptions.Item label="Địa chỉ">{selectedOrder?.address}</Descriptions.Item>
-                        <Descriptions.Item label="Tổng tiền">
-                            {selectedOrder?.totalPrice.toLocaleString('vi-VN')}đ
-                        </Descriptions.Item>
-                        <Descriptions.Item label="Trạng thái">
-                            <Tag color={getStatusColor(selectedOrder?.status)}>
-                                {getStatusText(selectedOrder?.status)}
-                            </Tag>
-                        </Descriptions.Item>
-                        <Descriptions.Item label="Phương thức thanh toán">
-                            {selectedOrder?.paymentMethod}
-                        </Descriptions.Item>
-                    </Descriptions>
-                )}
-            </Modal>
+  const columns = [
+    {
+      title: 'Mã phiếu',
+      dataIndex: 'cartId',
+      key: 'cartId',
+      width: '14%',
+      render: (value, record) => value || record._id || '—',
+    },
+    {
+      title: 'Người mượn',
+      dataIndex: 'fullName',
+      key: 'fullName',
+      width: '14%',
+      render: (_, record) => (
+        <span className={cx('price')}>
+          {record?.fullName || record?.user?.fullName || 'Không rõ'}
+        </span>
+      ),
+    },
+    {
+      title: 'Lớp',
+      dataIndex: 'class',
+      key: 'class',
+      width: '10%',
+      render: (_, record) => (
+        <span className={cx('price')}>
+          {record?.user?.class || record.class || '—'}
+        </span>
+      ),
+    },
+    {
+      title: 'Số điện thoại',
+      dataIndex: 'phone',
+      key: 'phone',
+      width: '12%',
+      render: (_, record) => (
+        <span className={cx('price')}>
+          {record?.phone || record?.user?.phone || '—'}
+        </span>
+      ),
+    },
+    {
+      title: 'Tên sách',
+      dataIndex: 'bookName',
+      key: 'bookName',
+      width: '20%',
+      render: (_, record) => (
+        <span className={cx('book-name')}>
+          {record?.bookName || record?.productName || 'Sách không tồn tại'}
+        </span>
+      ),
+    },
+    {
+      title: 'Số lượng',
+      dataIndex: 'quantity',
+      key: 'quantity',
+      width: '8%',
+      align: 'center',
+      render: (qty) => <span>{qty || 1}</span>,
+    },
+    {
+      title: 'Thời gian mượn',
+      key: 'time',
+      width: '18%',
+      render: (_, record) => (
+        <div className={cx('time-range')}>
+          <div>
+            Từ:{' '}
+            {record.startDate
+              ? dayjs(record.startDate).format('DD/MM/YYYY')
+              : '—'}
+          </div>
+          <div>
+            Đến:{' '}
+            {record.endDate
+              ? dayjs(record.endDate).format('DD/MM/YYYY')
+              : '—'}
+          </div>
         </div>
-    );
+      ),
+    },
+    {
+      title: 'Trạng thái',
+      key: 'status',
+      dataIndex: 'status',
+      width: '14%',
+      render: (status, record) => (
+        <Select
+          value={status || 'approved'}
+          style={{ width: 140 }}
+          onChange={(newStatus) => handleStatusChange(newStatus, record)}
+          className={cx('status-select')}
+        >
+          <Select.Option value="approved">
+            <Tag color="gold">Đang mượn</Tag>
+          </Select.Option>
+          <Select.Option value="completed">
+            <Tag color="blue">Đã trả</Tag>
+          </Select.Option>
+        </Select>
+      ),
+    },
+  ];
+
+  return (
+    <div className={cx('wrapper')}>
+      <div className={cx('header')}>
+        <h2 className={cx('title')}>Quản lý mượn sách</h2>
+      </div>
+
+      <div className={cx('filters')}>
+        <Row gutter={16}>
+          <Col span={8}>
+            <Select
+              style={{ width: '100%' }}
+              placeholder="Lọc theo trạng thái"
+              value={statusFilter}
+              onChange={(value) => handleFilterChange('status', value)}
+            >
+              <Select.Option value="all">Tất cả trạng thái</Select.Option>
+              <Select.Option value="approved">Đang mượn</Select.Option>
+              <Select.Option value="completed">Đã trả</Select.Option>
+            </Select>
+          </Col>
+
+          <Col span={8}>
+            <Select
+              style={{ width: '100%' }}
+              placeholder="Lọc theo người mượn"
+              value={userFilter}
+              onChange={(value) => handleFilterChange('user', value)}
+              allowClear={false}
+              showSearch
+              optionFilterProp="children"
+            >
+              <Select.Option value="all">Tất cả người mượn</Select.Option>
+              {userOptions.map((u) => (
+                <Select.Option key={u.userId} value={u.userId}>
+                  {u.fullName} {u.phone ? `- ${u.phone}` : ''}
+                </Select.Option>
+              ))}
+            </Select>
+          </Col>
+
+          <Col span={8}>
+            <RangePicker
+              style={{ width: '100%' }}
+              placeholder={['Từ ngày', 'Đến ngày']}
+              value={dateRange}
+              onChange={(value) => handleFilterChange('date', value)}
+              format="DD/MM/YYYY"
+            />
+          </Col>
+        </Row>
+      </div>
+
+      <div className={cx('content')}>
+        <Table
+          columns={columns}
+          dataSource={getFilteredOrders()}
+          rowKey={(record, index) =>
+            record._id ||
+            `${record.cartId || 'cart'}_${record.bookId || 'book'}_${index}`
+          }
+          pagination={{
+            pageSize: 10,
+            position: ['bottomCenter'],
+          }}
+          loading={loading}
+          className={cx('order-table')}
+        />
+      </div>
+    </div>
+  );
 }
 
 export default ManagerOrder;

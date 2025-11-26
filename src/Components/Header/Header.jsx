@@ -188,9 +188,6 @@ function Header() {
                               <p className="text-xs text-gray-500 line-clamp-1">
                                 {product.author || product.sku || ''}
                               </p>
-                              <p className="text-sm text-red-600 font-medium">
-                                {(Number(product.price) || 0).toLocaleString()} đ
-                              </p>
                             </div>
                           </div>
                         ))}
